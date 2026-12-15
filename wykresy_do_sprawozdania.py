@@ -47,7 +47,7 @@ def narysuj_sytuacje(klucz_szklarni, warunki, temperatura_zadana, temperatura_po
     os_b.plot(czas, wyniki["moc_grzalki_kW"], color="#e34948", lw=2, label="dopływ: grzałka")
     os_b.plot(czas, [-m for m in wyniki["straty_przenikanie_kW"]], color="#008300", lw=2,
               label="odpływ: przenikanie przez szkło")
-    os_b.plot(czas, [-m for m in wyniki["straty_okno_kW"]], color="#6250d6", lw=2, label="odpływ: otwarte okno")
+    os_b.plot(czas, [-m for m in wyniki["straty_okno_kW"]], color="#6250d6", lw=2, label="odpływ: wietrzenie oknem")
     os_b.axhline(0, color="#9a9994", lw=1)
     wyglad_osi(os_b, "b) bilans energii: dopływy ciepła (+) i odpływy (−)", "moc [kW]")
 

@@ -273,7 +273,7 @@ def wykres_bilansu(wyniki):
     linia(figura, czas, wyniki["moc_grzalki_kW"], "dopływ: grzałka", KOLOR_GRZALKA, "kW")
     linia(figura, czas, [-moc for moc in wyniki["straty_przenikanie_kW"]], "odpływ: przenikanie przez szkło",
           KOLOR_PRZENIKANIE, "kW")
-    linia(figura, czas, [-moc for moc in wyniki["straty_okno_kW"]], "odpływ: otwarte okno", KOLOR_OKNO, "kW")
+    linia(figura, czas, [-moc for moc in wyniki["straty_okno_kW"]], "odpływ: wietrzenie oknem", KOLOR_OKNO, "kW")
     figura.add_hline(y=0, line={"color": "#9a9994", "width": 1})
     return wyglad(figura, "b) bilans energii: dopływy ciepła (+) i odpływy (−)", "moc [kW]")
 
