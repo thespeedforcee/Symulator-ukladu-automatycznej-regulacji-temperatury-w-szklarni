@@ -1,7 +1,7 @@
 # Symulator regulacji temperatury w szklarni
 
 Projekt z przedmiotu **Podstawy Automatyki** (Politechnika Poznańska).  
-**Autorzy:** Sara Rachmańczuk (167898), Maria Linkowska (167906)
+**Autorki:** Sara Rachmańczuk (167898), Maria Linkowska (167906)
 
 Symulator układu automatycznej regulacji temperatury w szklarni z interfejsem webowym w **Plotly Dash**.
 
