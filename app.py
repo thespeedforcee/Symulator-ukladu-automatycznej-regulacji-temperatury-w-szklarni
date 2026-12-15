@@ -1,367 +1,297 @@
-"""Aplikacja webowa Plotly Dash: Symulator regulacji temperatury w szklarni."""
+"""
+Symulator regulacji temperatury w szklarni - interfejs Plotly Dash.
+
+Uruchomienie:
+    pip install -r requirements.txt
+    python app.py
+    -> otworzyć http://127.0.0.1:8050 w przeglądarce
+"""
+
+from dataclasses import replace
 
 from dash import Dash, dcc, html, Input, Output, State
-import numpy as np
 import plotly.graph_objects as go
 
-from greenhouse_model import (
-    GREENHOUSES,
-    WEATHER_LABELS,
-    simulate_greenhouse,
+from model_szklarni import (
+    SZKLARNIE, MIESIACE, STEROWANIE_MINIMALNE, STEROWANIE_MAKSYMALNE, WarunkiZewnetrzne,
+    parametry_miesiaca, symuluj,
 )
 
-app = Dash(__name__)
-app.title = "Symulator szklarni – Podstawy Automatyki"
+# ---------------------------------------------------------------------------
+# Kolory - każda wielkość ma zawsze ten sam kolor
+# ---------------------------------------------------------------------------
+KOLOR_TEMPERATURA_WEWNETRZNA = "#2a78d6"
+KOLOR_BEZ_REGULACJI = "#eb6834"
+KOLOR_TEMPERATURA_ZEWNETRZNA = "#1baf7a"
+KOLOR_WARTOSC_ZADANA = "#52514e"
+KOLOR_SLONCE = "#eda100"
+KOLOR_GRZALKA = "#e34948"
+KOLOR_PRZENIKANIE = "#008300"
+KOLOR_OKNO = "#6250d6"
+KOLOR_STEROWANIE = "#2a78d6"
+KOLOR_SIATKI = "#e6e5e1"
 
-CARD_STYLE = {
-    "backgroundColor": "#ffffff",
-    "borderRadius": "10px",
-    "padding": "16px 20px",
-    "boxShadow": "0 2px 8px rgba(0, 0, 0, 0.08)",
-    "marginBottom": "16px",
-}
-
-LABEL_STYLE = {
-    "fontWeight": "600",
-    "fontSize": "13px",
-    "color": "#2c3e50",
-    "marginTop": "10px",
-    "marginBottom": "4px",
-    "display": "block",
-}
-
-
-def make_slider(
-    slider_id: str,
-    min_val: float,
-    max_val: float,
-    step: float,
-    default_val: float,
-    unit: str = "",
-) -> dcc.Slider:
-    marks = {
-        min_val: f"{min_val}{unit}",
-        max_val: f"{max_val}{unit}",
-    }
-    return dcc.Slider(
-        id=slider_id,
-        min=min_val,
-        max=max_val,
-        step=step,
-        value=default_val,
-        marks=marks,
-        tooltip={"placement": "bottom", "always_visible": True},
-    )
+# ---------------------------------------------------------------------------
+# Elementy interfejsu. Suwaki mają stałe minimum i maksimum, więc
+# użytkownik nie ustawi wartości bez sensu fizycznego.
+# ---------------------------------------------------------------------------
+def suwak(identyfikator, etykieta, jednostka, minimum, maksimum, krok, wartosc):
+    return html.Div(className="suwak", children=[
+        html.Label(f"{etykieta} [{jednostka}]", htmlFor=identyfikator),
+        dcc.Slider(id=identyfikator, min=minimum, max=maksimum, step=krok, value=wartosc,
+                   marks={minimum: str(minimum), maksimum: str(maksimum)},
+                   tooltip={"placement": "bottom", "always_visible": True}),
+    ])
 
 
-app.layout = html.Div(
-    style={
-        "fontFamily": "Segoe UI, Roboto, Arial, sans-serif",
-        "backgroundColor": "#f4f6f9",
-        "minHeight": "100vh",
-        "padding": "20px 28px",
-        "color": "#1f2937",
-    },
-    children=[
-        html.Div(
-            style={"maxWidth": "1400px", "margin": "0 auto"},
-            children=[
-                html.H2(
-                    "Symulator układu automatycznej regulacji temperatury w szklarni",
-                    style={"margin": "0 0 4px 0", "color": "#1e293b"},
-                ),
-                html.P(
-                    "Podstawy Automatyki – Sara Rachmańczuk, Maria Linkowska",
-                    style={"margin": "0 0 18px 0", "color": "#64748b", "fontSize": "14px"},
-                ),
-                html.Div(
-                    style={
-                        "display": "grid",
-                        "gridTemplateColumns": "360px 1fr",
-                        "gap": "20px",
-                        "alignItems": "start",
-                    },
-                    children=[
-                        # Panel sterowania (lewa kolumna)
-                        html.Div(
-                            style=CARD_STYLE,
-                            children=[
-                                html.H4(
-                                    "Parametry symulacji",
-                                    style={"margin": "0 0 12px 0", "color": "#0f172a"},
-                                ),
-                                html.Label("Wybór szklarni:", style=LABEL_STYLE),
-                                dcc.Dropdown(
-                                    id="greenhouse-select",
-                                    options=[
-                                        {"label": gh.name, "value": key}
-                                        for key, gh in GREENHOUSES.items()
-                                    ],
-                                    value="mala",
-                                    clearable=False,
-                                ),
-                                html.Div(
-                                    id="greenhouse-info",
-                                    style={
-                                        "fontSize": "12px",
-                                        "color": "#475569",
-                                        "backgroundColor": "#f8fafc",
-                                        "padding": "8px 10px",
-                                        "borderRadius": "6px",
-                                        "marginTop": "8px",
-                                        "border": "1px solid #e2e8f0",
-                                    },
-                                ),
-                                html.Label("Warunki pogodowe:", style=LABEL_STYLE),
-                                dcc.Dropdown(
-                                    id="weather-select",
-                                    options=[
-                                        {"label": label, "value": key}
-                                        for key, label in WEATHER_LABELS.items()
-                                    ],
-                                    value="sloneczny",
-                                    clearable=False,
-                                ),
-                                html.Label("Temperatura zadana T_zad [°C]:", style=LABEL_STYLE),
-                                make_slider("slider-tzad", 10, 35, 0.5, 24, "°C"),
-                                html.Label("Temperatura początkowa T_0 [°C]:", style=LABEL_STYLE),
-                                make_slider("slider-t0", -10, 40, 0.5, 12, "°C"),
-                                html.Div(
-                                    id="const-weather-box",
-                                    children=[
-                                        html.Label(
-                                            "Temperatura zewnętrzna T_zew (stałe warunki) [°C]:",
-                                            style=LABEL_STYLE,
-                                        ),
-                                        make_slider("slider-tzew", -20, 35, 1, 10, "°C"),
-                                        html.Label(
-                                            "Nasłonecznienie E (stałe warunki) [W/m²]:",
-                                            style=LABEL_STYLE,
-                                        ),
-                                        make_slider("slider-e", 0, 1000, 25, 500, ""),
-                                    ],
-                                ),
-                                html.Hr(style={"margin": "14px 0", "borderColor": "#e2e8f0"}),
-                                html.Label("Wzmocnienie regulatora Kp [1/°C]:", style=LABEL_STYLE),
-                                make_slider("slider-kp", 0.5, 20, 0.5, 5.0, ""),
-                                html.Label("Czas zdwojenia Ti [s]:", style=LABEL_STYLE),
-                                make_slider("slider-ti", 60, 1800, 30, 300, "s"),
-                                html.Label("Okres próbkowania Tp [s]:", style=LABEL_STYLE),
-                                make_slider("slider-tp", 1, 60, 1, 10, "s"),
-                                html.Label("Czas symulacji [h]:", style=LABEL_STYLE),
-                                make_slider("slider-hours", 1, 24, 1, 12, "h"),
-                                html.Button(
-                                    "wykonaj obliczenia",
-                                    id="run-btn",
-                                    n_clicks=0,
-                                    style={
-                                        "width": "100%",
-                                        "marginTop": "16px",
-                                        "padding": "12px",
-                                        "backgroundColor": "#2563eb",
-                                        "color": "#ffffff",
-                                        "border": "none",
-                                        "borderRadius": "8px",
-                                        "fontSize": "15px",
-                                        "fontWeight": "600",
-                                        "cursor": "pointer",
-                                    },
-                                ),
-                            ],
-                        ),
-                        # Wykresy (prawa kolumna)
-                        html.Div(
-                            children=[
-                                html.Div(
-                                    id="summary-bar",
-                                    style={
-                                        **CARD_STYLE,
-                                        "display": "flex",
-                                        "justifyContent": "space-between",
-                                        "flexWrap": "wrap",
-                                        "gap": "12px",
-                                        "fontSize": "13px",
-                                    },
-                                ),
-                                html.Div(
-                                    style=CARD_STYLE,
-                                    children=[dcc.Graph(id="graph-temp", style={"height": "340px"})],
-                                ),
-                                html.Div(
-                                    style=CARD_STYLE,
-                                    children=[dcc.Graph(id="graph-energy", style={"height": "340px"})],
-                                ),
-                                html.Div(
-                                    style=CARD_STYLE,
-                                    children=[dcc.Graph(id="graph-control", style={"height": "300px"})],
-                                ),
-                            ]
-                        ),
-                    ],
-                ),
-            ],
-        )
-    ],
+def sekcja(tytul, *elementy):
+    return html.Fieldset(className="sekcja", children=[html.Legend(tytul), *elementy])
+
+
+szklarnia_domyslna = SZKLARNIE["ogrodnicza"]
+
+panel_sterowania = html.Div(className="panel-sterowania", children=[
+    sekcja("obiekt i warunki",
+           html.Label("szklarnia", htmlFor="wybor_szklarni"),
+           dcc.Dropdown(id="wybor_szklarni", clearable=False, value="ogrodnicza",
+                        options=[{"label": szklarnia.nazwa, "value": klucz}
+                                 for klucz, szklarnia in SZKLARNIE.items()]),
+           html.P(id="opis_szklarni", className="opis"),
+           suwak("powierzchnia_okna", "powierzchnia okna do wietrzenia A_okna", "m²", 0, 80, 0.5,
+                 szklarnia_domyslna.powierzchnia_okna),
+           html.Label("miesiąc – dane klimatyczne Poznania 1991–2020 (ustawia suwaki warunków)",
+                      htmlFor="wybor_miesiaca"),
+           dcc.Dropdown(id="wybor_miesiaca", clearable=False, value=4,
+                        options=[{"label": MIESIACE[numer][0], "value": numer} for numer in MIESIACE]),
+           html.P(id="opis_miesiaca", className="opis")),
+
+    sekcja("cel regulacji",
+           suwak("temperatura_zadana", "temperatura zadana", "°C", 10, 35, 0.5, 22),
+           suwak("temperatura_poczatkowa", "temperatura początkowa", "°C", -10, 40, 0.5, 10)),
+
+    sekcja("regulator PI",
+           dcc.Checklist(id="regulacja_wlaczona", value=["wlaczona"],
+                         options=[{"label": " regulacja włączona", "value": "wlaczona"}]),
+           suwak("wzmocnienie", "wzmocnienie Kp", "1/°C", 0.5, 20, 0.5, szklarnia_domyslna.dobrane_wzmocnienie),
+           suwak("czas_zdwojenia", "czas zdwojenia Ti", "s", 60, 1800, 30, szklarnia_domyslna.dobrany_czas_zdwojenia),
+           html.P("Po wybraniu szklarni suwaki ustawiają się na nastawy z doboru (dobor_nastaw.py).",
+                  className="opis")),
+
+    sekcja("warunki zewnętrzne (sinusoida dzień/noc)",
+           suwak("srednia_temperatura", "średnia temperatura zewnętrzna", "°C", -15, 30, 0.05, 9.5),
+           suwak("amplituda_temperatury", "amplituda temperatury (dzień/noc)", "°C", 0, 12, 0.05, 5.5),
+           suwak("maksymalne_naslonecznienie", "nasłonecznienie w południe", "W/m²", 0, 1000, 10, 730),
+           suwak("dlugosc_dnia", "długość dnia (wschód–zachód)", "h", 6, 18, 0.1, 13.7),
+           html.P("T_zew = T_śr + A·cos(2π(h − 15)/24), słońce od 12 − L/2 do 12 + L/2. "
+                  "Symulacja startuje o północy.", className="opis")),
+
+    sekcja("symulacja",
+           suwak("czas_symulacji", "czas symulacji", "h", 1, 72, 1, 24),
+           suwak("okres_probkowania", "okres próbkowania Tp", "s", 1, 60, 1, 10)),
+
+    html.Button("wykonaj obliczenia", id="przycisk_obliczen", n_clicks=0, className="przycisk"),
+])
+
+
+def kafelek(identyfikator, tytul):
+    return html.Div(className="kafelek", children=[
+        html.Div(tytul, className="kafelek-tytul"),
+        html.Div(id=identyfikator, className="kafelek-wartosc"),
+    ])
+
+
+def wykres(identyfikator):
+    return dcc.Graph(id=identyfikator, config={"displaylogo": False}, className="wykres")
+
+
+panel_wynikow = html.Div(className="panel-wynikow", children=[
+    html.Div(className="kafelki", children=[
+        kafelek("wskaznik_czas_regulacji", "czas dojścia do T_zad (±0,5 °C)"),
+        kafelek("wskaznik_odchylka", "maks. odchyłka po dojściu"),
+        kafelek("wskaznik_calka_uchybu", "całka |uchybu| (IAE)"),
+        kafelek("wskaznik_energia", "energia grzania"),
+    ]),
+    dcc.Loading(type="dot", children=[
+        wykres("wykres_temperatury"),
+        wykres("wykres_bilansu"),
+        wykres("wykres_sterowania"),
+    ]),
+])
+
+aplikacja = Dash(__name__, title="symulator szklarni")
+aplikacja.layout = html.Div(className="strona", children=[
+    html.Header(children=[
+        html.H1("regulacja temperatury w szklarni"),
+        html.P("Regulator PI liczy sygnał sterujący u(n) z zakresu −10…10: dla u > 0 pracuje grzałka, "
+               "dla u < 0 otwiera się okno do wietrzenia (kąt α od 0 do 90°). "
+               "Ustaw parametry i kliknij „wykonaj obliczenia”."),
+    ]),
+    html.Main(className="uklad", children=[panel_sterowania, panel_wynikow]),
+])
+
+
+# ---------------------------------------------------------------------------
+# Callback 1: wybór szklarni -> nastawy z doboru
+# ---------------------------------------------------------------------------
+@aplikacja.callback(
+    Output("wzmocnienie", "value"),
+    Output("czas_zdwojenia", "value"),
+    Output("powierzchnia_okna", "value"),
+    Output("opis_szklarni", "children"),
+    Input("wybor_szklarni", "value"),
 )
+def ustaw_nastawy_dla_szklarni(klucz_szklarni):
+    szklarnia = SZKLARNIE[klucz_szklarni]
+    opis = (f"{szklarnia.powierzchnia_podlogi:.0f} m² podłogi, U = {szklarnia.wspolczynnik_przenikania_ciepla} W/(m²·K), "
+            f"grzałka {szklarnia.maksymalna_moc_grzalki / 1000:.0f} kW, "
+            f"okno domyślnie {szklarnia.powierzchnia_okna:g} m² (można zmienić suwakiem)")
+    return (szklarnia.dobrane_wzmocnienie, szklarnia.dobrany_czas_zdwojenia,
+            szklarnia.powierzchnia_okna, opis)
 
 
-@app.callback(
-    Output("greenhouse-info", "children"),
-    Output("slider-kp", "value"),
-    Output("slider-ti", "value"),
-    Input("greenhouse-select", "value"),
+# ---------------------------------------------------------------------------
+# Callback 2: miesiąc -> suwaki warunków zewnętrznych i temperatura zadana
+# ---------------------------------------------------------------------------
+@aplikacja.callback(
+    Output("srednia_temperatura", "value"),
+    Output("amplituda_temperatury", "value"),
+    Output("maksymalne_naslonecznienie", "value"),
+    Output("dlugosc_dnia", "value"),
+    Output("temperatura_zadana", "value"),
+    Output("temperatura_poczatkowa", "value"),
+    Output("opis_miesiaca", "children"),
+    Input("wybor_miesiaca", "value"),
 )
-def update_greenhouse_defaults(gh_key: str):
-    gh = GREENHOUSES[gh_key]
-    info = (
-        f"Powierzchnia podłogi Ap = {gh.A_p:.0f} m², obudowy Aob = {gh.A_ob:.1f} m², "
-        f"pojemność C = {gh.C / 1000:.0f} kJ/K | "
-        f"Grzałka max: {gh.P_grz_max / 1000:.0f} kW, wentylator max: {gh.Q_went_max:.1f} m³/s"
-    )
-    return info, gh.default_kp, gh.default_ti
+def ustaw_suwaki_dla_miesiaca(numer_miesiaca):
+    p = parametry_miesiaca(numer_miesiaca)
+    _, t_min, t_max, _, _, _ = MIESIACE[numer_miesiaca]
+    temperatura_o_polnocy = WarunkiZewnetrzne(p["srednia"], p["amplituda"], 0.0).temperatura_zewnetrzna(0.0)
+    opis = (f"średnio najniższa {t_min} °C, najwyższa {t_max} °C → T_śr = {p['srednia']:g} °C, "
+            f"A = {p['amplituda']:g} °C; dzień {p['dlugosc_dnia']} h")
+    return (p["srednia"], p["amplituda"], p["slonce"], p["dlugosc_dnia"], p["zadana"],
+            round(temperatura_o_polnocy + 5.0), opis)
 
 
-@app.callback(
-    Output("const-weather-box", "style"),
-    Input("weather-select", "value"),
+# ---------------------------------------------------------------------------
+# Callback 3: przycisk "wykonaj obliczenia" -> symulacja i wykresy
+# ---------------------------------------------------------------------------
+@aplikacja.callback(
+    Output("wykres_temperatury", "figure"),
+    Output("wykres_bilansu", "figure"),
+    Output("wykres_sterowania", "figure"),
+    Output("wskaznik_czas_regulacji", "children"),
+    Output("wskaznik_odchylka", "children"),
+    Output("wskaznik_calka_uchybu", "children"),
+    Output("wskaznik_energia", "children"),
+    Input("przycisk_obliczen", "n_clicks"),
+    State("wybor_szklarni", "value"),
+    State("temperatura_zadana", "value"),
+    State("temperatura_poczatkowa", "value"),
+    State("regulacja_wlaczona", "value"),
+    State("wzmocnienie", "value"),
+    State("czas_zdwojenia", "value"),
+    State("srednia_temperatura", "value"),
+    State("amplituda_temperatury", "value"),
+    State("maksymalne_naslonecznienie", "value"),
+    State("dlugosc_dnia", "value"),
+    State("czas_symulacji", "value"),
+    State("okres_probkowania", "value"),
+    State("powierzchnia_okna", "value"),
 )
-def toggle_const_weather(weather_key: str):
-    if weather_key == "stale":
-        return {"display": "block"}
-    return {"display": "none"}
-
-
-@app.callback(
-    Output("summary-bar", "children"),
-    Output("graph-temp", "figure"),
-    Output("graph-energy", "figure"),
-    Output("graph-control", "figure"),
-    Input("run-btn", "n_clicks"),
-    State("greenhouse-select", "value"),
-    State("weather-select", "value"),
-    State("slider-tzad", "value"),
-    State("slider-t0", "value"),
-    State("slider-tzew", "value"),
-    State("slider-e", "value"),
-    State("slider-kp", "value"),
-    State("slider-ti", "value"),
-    State("slider-tp", "value"),
-    State("slider-hours", "value"),
-)
-def run_simulation(
-    n_clicks: int,
-    gh_key: str,
-    weather_key: str,
-    T_zad: float,
-    T_0: float,
-    T_zew: float,
-    E_const: float,
-    Kp: float,
-    Ti: float,
-    Tp: float,
-    sim_hours: float,
-):
-    res = simulate_greenhouse(
-        greenhouse_key=gh_key,
-        weather_key=weather_key,
-        T_zad=T_zad,
-        T_0=T_0,
-        Kp=Kp,
-        Ti=Ti,
-        Tp=Tp,
-        sim_hours=sim_hours,
-        T_zew_const=T_zew,
-        E_const=E_const,
+def wykonaj_obliczenia(liczba_klikniec, klucz_szklarni, temperatura_zadana,
+                       temperatura_poczatkowa, regulacja_wlaczona, wzmocnienie, czas_zdwojenia,
+                       srednia_temperatura, amplituda_temperatury, maksymalne_naslonecznienie, dlugosc_dnia,
+                       czas_symulacji, okres_probkowania, powierzchnia_okna):
+    # wybrana szklarnia, ale z wielkością okna z suwaka
+    szklarnia = replace(SZKLARNIE[klucz_szklarni], powierzchnia_okna=powierzchnia_okna)
+    warunki = WarunkiZewnetrzne(srednia_temperatura, amplituda_temperatury, maksymalne_naslonecznienie,
+                                dlugosc_dnia)
+    wyniki = symuluj(
+        szklarnia, warunki,
+        temperatura_zadana=temperatura_zadana,
+        temperatura_poczatkowa=temperatura_poczatkowa,
+        wzmocnienie=wzmocnienie,
+        czas_zdwojenia=czas_zdwojenia,
+        okres_probkowania=okres_probkowania,
+        czas_symulacji_godziny=czas_symulacji,
+        regulacja_wlaczona="wlaczona" in (regulacja_wlaczona or []),
+    )
+    wskazniki = wyniki["wskazniki_jakosci"]
+    return (
+        wykres_temperatury(wyniki),
+        wykres_bilansu(wyniki),
+        wykres_sterowania(wyniki),
+        "nie doszła" if wskazniki["czas_regulacji_minuty"] != wskazniki["czas_regulacji_minuty"]
+        else f"{wskazniki['czas_regulacji_minuty']:.0f} min",
+        "–" if wskazniki["maksymalny_uchyb_po_ustaleniu"] != wskazniki["maksymalny_uchyb_po_ustaleniu"]
+        else f"{wskazniki['maksymalny_uchyb_po_ustaleniu']:.2f} °C",
+        f"{wskazniki['calka_modulu_uchybu']:.2f} °C·h",
+        f"{wskazniki['energia_grzania_kWh']:.1f} kWh",
     )
 
-    t_h = res["t_hours"]
-    T = res["T"]
-    T_m = res["T_m"]
-    T_zad_arr = res["T_zad"]
-    T_zew_arr = res["T_zew"]
 
-    # Metryki podsumowujące
-    t_max = float(np.max(T))
-    t_min = float(np.min(T))
-    t_end = float(T[-1])
-    iae = float(np.sum(np.abs(res["e"])) * Tp)
+# ---------------------------------------------------------------------------
+# Wykresy: a) temperatura, b) bilans energii, c) sygnał sterujący.
+# Opisy małymi literami, tytuł mówi co widać (a nie "x vs czas").
+# ---------------------------------------------------------------------------
+def linia(figura, czas, wartosci, nazwa, kolor, jednostka, styl="solid"):
+    figura.add_trace(go.Scatter(
+        x=czas, y=wartosci, name=nazwa, mode="lines",
+        line={"color": kolor, "width": 2, "dash": styl},
+        hovertemplate=f"%{{y:.2f}} {jednostka}<extra>{nazwa}</extra>",
+    ))
 
-    summary = [
-        html.Span([html.B("temperatura końcowa: "), f"{t_end:.2f} °C"]),
-        html.Span([html.B("zakres T(t): "), f"{t_min:.2f} … {t_max:.2f} °C"]),
-        html.Span([html.B("całka |e| (IAE): "), f"{iae:.1f} °C·s"]),
-        html.Span([html.B("nastawy: "), f"Kp = {Kp}, Ti = {Ti} s, Tp = {Tp} s"]),
-    ]
 
-    # Wykres a) temperatura w szklarni i temperatura zadana
-    fig_temp = go.Figure()
-    fig_temp.add_trace(
-        go.Scatter(x=t_h, y=T, mode="lines", name="temperatura w szklarni T(t)", line=dict(color="#ef4444", width=2.5))
+def wyglad(figura, tytul, opis_osi_y):
+    figura.update_layout(
+        title={"text": tytul, "x": 0, "xanchor": "left", "font": {"size": 15}},
+        template="plotly_white", hovermode="x unified", height=330,
+        margin={"l": 60, "r": 20, "t": 70, "b": 45},
+        legend={"orientation": "h", "y": 1.13, "x": 0},
+        font={"family": "system-ui, sans-serif", "size": 13, "color": "#0b0b0b"},
+        xaxis_title="czas [h]", yaxis_title=opis_osi_y,
     )
-    fig_temp.add_trace(
-        go.Scatter(x=t_h, y=T_m, mode="lines", name="temperatura zmierzona Tm(t)", line=dict(color="#f97316", width=1.5, dash="dot"))
-    )
-    fig_temp.add_trace(
-        go.Scatter(x=t_h, y=T_zad_arr, mode="lines", name="temperatura zadana Tzad", line=dict(color="#16a34a", width=2, dash="dash"))
-    )
-    fig_temp.add_trace(
-        go.Scatter(x=t_h, y=T_zew_arr, mode="lines", name="temperatura zewnętrzna Tzew(t)", line=dict(color="#3b82f6", width=1.5, dash="dashdot"))
-    )
-    fig_temp.update_layout(
-        title="a) temperatura w szklarni i temperatura zadana",
-        xaxis_title="czas [h]",
-        yaxis_title="temperatura [°C]",
-        template="plotly_white",
-        margin=dict(l=50, r=20, t=45, b=40),
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
-    )
+    figura.update_xaxes(gridcolor=KOLOR_SIATKI)
+    figura.update_yaxes(gridcolor=KOLOR_SIATKI, zeroline=False)
+    return figura
 
-    # Wykres b) bilans energii – dopływy (+) i odpływy (-) ciepła w kW
-    fig_energy = go.Figure()
-    fig_energy.add_trace(
-        go.Scatter(x=t_h, y=res["P_sl"] / 1000.0, mode="lines", name="dopływ ze słońca (+Psł)", line=dict(color="#eab308", width=2))
-    )
-    fig_energy.add_trace(
-        go.Scatter(x=t_h, y=res["P_grz"] / 1000.0, mode="lines", name="dopływ z grzałki (+Pgrz)", line=dict(color="#ef4444", width=2))
-    )
-    fig_energy.add_trace(
-        go.Scatter(x=t_h, y=-res["P_ob"] / 1000.0, mode="lines", name="straty przez obudowę (-Pob)", line=dict(color="#3b82f6", width=2))
-    )
-    fig_energy.add_trace(
-        go.Scatter(x=t_h, y=-res["P_went"] / 1000.0, mode="lines", name="odpływ przez wentylację (-Pwent)", line=dict(color="#06b6d4", width=2))
-    )
-    fig_energy.add_trace(
-        go.Scatter(x=t_h, y=-res["P_drzwi"] / 1000.0, mode="lines", name="odpływ przez drzwi (-Pdrzwi)", line=dict(color="#8b5cf6", width=1.8, dash="dash"))
-    )
-    fig_energy.update_layout(
-        title="b) bilans energii – dopływy i odpływy ciepła",
-        xaxis_title="czas [h]",
-        yaxis_title="moc cieplna [kW]",
-        template="plotly_white",
-        margin=dict(l=50, r=20, t=45, b=40),
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
-    )
 
-    # Wykres c) sygnał sterujący u(n)
-    fig_control = go.Figure()
-    fig_control.add_trace(
-        go.Scatter(x=t_h, y=res["u"], mode="lines", name="sygnał sterujący u(n)", line=dict(color="#0f172a", width=2))
-    )
-    fig_control.add_hline(y=10, line_dash="dash", line_color="#ef4444", annotation_text="maks. grzanie (+10)")
-    fig_control.add_hline(y=-10, line_dash="dash", line_color="#3b82f6", annotation_text="maks. wentylacja (-10)")
-    fig_control.add_hline(y=0, line_dash="dot", line_color="#94a3b8")
-    fig_control.update_layout(
-        title="c) sygnał sterujący u(n)",
-        xaxis_title="czas [h]",
-        yaxis_title="sygnał u(n) [-]",
-        yaxis=dict(range=[-11.5, 11.5]),
-        template="plotly_white",
-        margin=dict(l=50, r=20, t=45, b=40),
-        showlegend=False,
-    )
+def wykres_temperatury(wyniki):
+    czas = wyniki["czas_godziny"]
+    figura = go.Figure()
+    linia(figura, czas, wyniki["temperatura_zadana"], "temperatura zadana", KOLOR_WARTOSC_ZADANA, "°C", "dash")
+    linia(figura, czas, wyniki["temperatura_wewnetrzna"], "temperatura w szklarni", KOLOR_TEMPERATURA_WEWNETRZNA, "°C")
+    linia(figura, czas, wyniki["temperatura_bez_regulacji"], "bez regulacji", KOLOR_BEZ_REGULACJI, "°C", "dot")
+    linia(figura, czas, wyniki["temperatura_zewnetrzna"], "temperatura zewnętrzna", KOLOR_TEMPERATURA_ZEWNETRZNA, "°C")
+    return wyglad(figura, "a) temperatura w szklarni dąży do temperatury zadanej", "temperatura [°C]")
 
-    return summary, fig_temp, fig_energy, fig_control
+
+def wykres_bilansu(wyniki):
+    czas = wyniki["czas_godziny"]
+    figura = go.Figure()
+    linia(figura, czas, wyniki["moc_slonca_kW"], "dopływ: słońce", KOLOR_SLONCE, "kW")
+    linia(figura, czas, wyniki["moc_grzalki_kW"], "dopływ: grzałka", KOLOR_GRZALKA, "kW")
+    linia(figura, czas, [-moc for moc in wyniki["straty_przenikanie_kW"]], "odpływ: przenikanie przez szkło",
+          KOLOR_PRZENIKANIE, "kW")
+    linia(figura, czas, [-moc for moc in wyniki["straty_okno_kW"]], "odpływ: otwarte okno", KOLOR_OKNO, "kW")
+    figura.add_hline(y=0, line={"color": "#9a9994", "width": 1})
+    return wyglad(figura, "b) bilans energii: dopływy ciepła (+) i odpływy (−)", "moc [kW]")
+
+
+def wykres_sterowania(wyniki):
+    czas = wyniki["czas_godziny"]
+    figura = go.Figure()
+    linia(figura, czas, wyniki["sterowanie"], "sygnał sterujący u(n)", KOLOR_STEROWANIE, "")
+    figura.add_hline(y=0, line={"color": "#9a9994", "width": 1})
+    figura.add_annotation(x=0, y=STEROWANIE_MAKSYMALNE, xref="paper", text="u > 0: grzałka",
+                          showarrow=False, xanchor="left", yanchor="top", font={"color": KOLOR_GRZALKA, "size": 12})
+    figura.add_annotation(x=0, y=STEROWANIE_MINIMALNE, xref="paper", text="u < 0: okno (u = −10 → α = 90°)",
+                          showarrow=False, xanchor="left", yanchor="bottom", font={"color": KOLOR_OKNO, "size": 12})
+    figura = wyglad(figura, "c) sygnał sterujący regulatora PI", "u [–]")
+    figura.update_yaxes(range=[STEROWANIE_MINIMALNE - 0.5, STEROWANIE_MAKSYMALNE + 0.5])
+    figura.update_layout(showlegend=False)
+    return figura
 
 
 if __name__ == "__main__":
-    app.run(debug=True, use_reloader=False)
+    aplikacja.run(debug=True, use_reloader=False)
