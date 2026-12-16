@@ -44,7 +44,7 @@ Wnioski:
 - To jest **nasycenie elementu wykonawczego** – odpowiednik zaworu, którego nie da się bardziej otworzyć. Regulator nie może dać więcej niż u = −10, więc uchyb przez kilka godzin jest ujemny i regulator tylko czeka.
 - Oknem nie da się zejść poniżej temperatury zewnętrznej, a w lipcu o 15:00 na zewnątrz jest ponad 25 °C. Im bliżej T<sub>zew</sub> jest T<sub>zad</sub>, tym słabiej okno chłodzi, bo strata P<sub>okno</sub> zależy od różnicy T − T<sub>zew</sub>.
 - Mimo nasycenia regulacja i tak bardzo pomaga: zamiast 69 °C jest najwyżej 29 °C.
-- Żeby utrzymać 25 °C latem, trzeba by większego okna (patrz wpływ wielkości okna niżej) albo innego urządzenia, np. cieniowania – tego nie ma w modelu.
+- Żeby utrzymać 25 °C latem, trzeba by większego okna albo innego urządzenia, np. cieniowania – tego nie ma w modelu.
 
 ![sytuacja 2: lipiec, szklarnia ogrodnicza – wykresy a, b, c](../wykresy/sytuacja_2_lipiec.png)
 
